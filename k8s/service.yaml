@@ -1,0 +1,96 @@
+# =============================================================================
+# ONNX Inference API - Kubernetes Services
+# =============================================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: onnx-inference-api-service
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: onnx-inference-api
+    app.kubernetes.io/component: api
+    app.kubernetes.io/part-of: onnx-inference
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: nlb
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: onnx-inference-api
+    app.kubernetes.io/component: api
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    protocol: TCP
+  sessionAffinity: None
+
+---
+# Redis Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-service
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/component: cache
+    app.kubernetes.io/part-of: onnx-inference
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/component: cache
+  ports:
+  - name: redis
+    port: 6379
+    targetPort: redis
+    protocol: TCP
+  sessionAffinity: None
+
+---
+# LoadBalancer Service for external access (optional)
+apiVersion: v1
+kind: Service
+metadata:
+  name: onnx-inference-api-lb
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: onnx-inference-api
+    app.kubernetes.io/component: api-loadbalancer
+    app.kubernetes.io/part-of: onnx-inference
+  annotations:
+    # AWS Load Balancer Controller annotations
+    service.beta.kubernetes.io/aws-load-balancer-type: external
+    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+    service.beta.kubernetes.io/aws-load-balancer-healthcheck-path: /health
+    service.beta.kubernetes.io/aws-load-balancer-healthcheck-interval-seconds: "30"
+    service.beta.kubernetes.io/aws-load-balancer-healthcheck-timeout-seconds: "10"
+    service.beta.kubernetes.io/aws-load-balancer-healthy-threshold-count: "2"
+    service.beta.kubernetes.io/aws-load-balancer-unhealthy-threshold-count: "3"
+    # GCP Load Balancer annotations
+    cloud.google.com/load-balancer-type: External
+    cloud.google.com/backend-config: '{"ports": {"80":"onnx-inference-api-backendconfig"}}'
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: onnx-inference-api
+    app.kubernetes.io/component: api
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+    protocol: TCP
+  # - name: https
+  #   port: 443
+  #   targetPort: http
+  #   protocol: TCP
+  sessionAffinity: None
+  loadBalancerSourceRanges:
+  # Restrict access to specific IP ranges (optional)
+  # - "10.0.0.0/8"
+  # - "172.16.0.0/12"
+  # - "192.168.0.0/16"

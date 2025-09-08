@@ -1,0 +1,258 @@
+# =============================================================================
+# ONNX Inference API - GPU Docker Compose Configuration
+# NVIDIA GPU-accelerated deployment
+# =============================================================================
+
+version: '3.8'
+
+services:
+  # =============================================================================
+  # ONNX Inference API Service (GPU)
+  # =============================================================================
+  onnx-api-gpu:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+      target: runtime
+    image: onnx-inference:gpu-latest
+    container_name: onnx-inference-api-gpu
+    restart: unless-stopped
+    
+    ports:
+      - "${API_PORT:-8000}:8000"
+    
+    environment:
+      # API Configuration
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - API_WORKERS=${API_WORKERS:-2}  # Fewer workers for GPU
+      - API_RELOAD=false
+      
+      # Model Configuration (GPU optimized)
+      - MODEL_PATH=${MODEL_PATH:-/app/models/model.onnx}
+      - MODEL_DEVICE=cuda
+      - MODEL_PROVIDERS=CUDAExecutionProvider,CPUExecutionProvider
+      - MODEL_CACHE_SIZE=${MODEL_CACHE_SIZE:-256}
+      - MODEL_MAX_BATCH_SIZE=${MODEL_MAX_BATCH_SIZE:-64}
+      - MODEL_TIMEOUT=${MODEL_TIMEOUT:-60}
+      
+      # CUDA Environment
+      - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-all}
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      - CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0}
+      
+      # Redis Configuration
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_DB=0
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_SSL=false
+      - REDIS_TIMEOUT=5.0
+      - REDIS_CACHE_TTL=7200  # Longer TTL for GPU inference
+      - REDIS_MAX_CONNECTIONS=30
+      
+      # Rate Limiting (Higher limits for GPU)
+      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
+      - RATE_LIMIT_REQUESTS_PER_MINUTE=${RATE_LIMIT_REQUESTS_PER_MINUTE:-200}
+      - RATE_LIMIT_REQUESTS_PER_HOUR=${RATE_LIMIT_REQUESTS_PER_HOUR:-10000}
+      - RATE_LIMIT_REQUESTS_PER_DAY=${RATE_LIMIT_REQUESTS_PER_DAY:-100000}
+      - RATE_LIMIT_BURST_SIZE=${RATE_LIMIT_BURST_SIZE:-50}
+      
+      # Logging
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - LOG_FORMAT=json
+      - LOG_FILE=/app/logs/onnx-inference-gpu.log
+      
+      # Security
+      - CORS_ENABLED=${CORS_ENABLED:-true}
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      - TRUSTED_IPS=${TRUSTED_IPS:-127.0.0.1,::1}
+      
+      # Performance (GPU optimized)
+      - ASYNC_POOL_SIZE=300
+      - MAX_CONCURRENT_REQUESTS=150
+      - REQUEST_TIMEOUT=120  # Longer timeout for complex models
+      - KEEPALIVE_TIMEOUT=75
+      
+      # Health Checks
+      - HEALTH_CHECK_ENABLED=true
+      - HEALTH_CHECK_ENDPOINT=/health
+      - READY_CHECK_ENDPOINT=/ready
+    
+    volumes:
+      # Model files (optimized for GPU)
+      - ${MODEL_VOLUME_PATH:-./models}:/app/models:ro
+      
+      # Logs
+      - onnx-logs-gpu:/app/logs
+      
+      # Temp files
+      - onnx-tmp-gpu:/app/tmp
+    
+    depends_on:
+      redis:
+        condition: service_healthy
+    
+    networks:
+      - onnx-gpu-network
+    
+    # GPU Runtime Configuration
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: ${GPU_COUNT:-1}
+              capabilities: [gpu]
+    
+    # Alternative GPU configuration (for Docker Compose v2.4+)
+    # environment:
+    #   - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-all}
+    #   - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+    
+    healthcheck:
+      test: ["CMD", "/app/entrypoint.sh", "health-check"]
+      interval: 30s
+      timeout: 30s
+      retries: 3
+      start_period: 180s  # Longer start period for GPU initialization
+    
+    # Resource limits (GPU optimized)
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY_LIMIT:-8G}
+          cpus: ${CPU_LIMIT:-4.0}
+        reservations:
+          memory: ${MEMORY_RESERVATION:-4G}
+          cpus: ${CPU_RESERVATION:-2.0}
+    
+    # Security context
+    user: "1000:1000"
+    
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "5"
+        compress: "true"
+
+  # =============================================================================
+  # Redis Service (Same as base configuration)
+  # =============================================================================
+  redis:
+    image: redis:7.2-alpine
+    container_name: onnx-redis-gpu
+    restart: unless-stopped
+    
+    ports:
+      - "127.0.0.1:6379:6379"
+    
+    command: [
+      "redis-server",
+      "--requirepass", "${REDIS_PASSWORD:-redis123}",
+      "--appendonly", "yes",
+      "--appendfsync", "everysec",
+      "--maxmemory", "${REDIS_MAX_MEMORY:-2g}",  # More memory for GPU workloads
+      "--maxmemory-policy", "allkeys-lru"
+    ]
+    
+    volumes:
+      - redis-data-gpu:/data
+    
+    networks:
+      - onnx-gpu-network
+    
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis123}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1.0'
+        reservations:
+          memory: 1G
+          cpus: '0.5'
+    
+    user: "999:999"
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  # =============================================================================
+  # GPU Monitoring Service (Optional)
+  # =============================================================================
+  nvidia-smi:
+    image: nvidia/cuda:12.2-runtime-ubuntu22.04
+    container_name: onnx-gpu-monitor
+    restart: unless-stopped
+    
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=utility
+    
+    command: [
+      "bash", "-c",
+      "while true; do nvidia-smi --query-gpu=timestamp,name,utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits; sleep 30; done"
+    ]
+    
+    networks:
+      - onnx-gpu-network
+    
+    depends_on:
+      - onnx-api-gpu
+    
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.1'
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "25m"
+        max-file: "3"
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  onnx-gpu-network:
+    name: onnx-inference-gpu-network
+    driver: bridge
+    driver_opts:
+      com.docker.network.enable_ipv6: "false"
+    ipam:
+      config:
+        - subnet: 172.22.0.0/16
+
+# =============================================================================
+# Volumes
+# =============================================================================
+volumes:
+  # Redis data for GPU deployment
+  redis-data-gpu:
+    name: onnx-redis-data-gpu
+    driver: local
+  
+  # GPU application logs
+  onnx-logs-gpu:
+    name: onnx-inference-logs-gpu
+    driver: local
+  
+  # GPU temporary files
+  onnx-tmp-gpu:
+    name: onnx-inference-tmp-gpu
+    driver: local

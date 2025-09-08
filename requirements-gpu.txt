@@ -1,0 +1,30 @@
+# GPU-enabled requirements for Linux/Windows with NVIDIA CUDA
+# Use this for production deployment on Linux servers with NVIDIA GPUs
+
+# Core API Framework
+fastapi==0.116.1
+uvicorn[standard]==0.35.0
+
+# ONNX Runtime with GPU support (Linux/Windows only, CUDA 12.x)
+onnxruntime-gpu>=1.20.0
+numpy>=1.24.0,<2.0.0
+
+# Async and Caching
+redis[hiredis]==5.1.1
+
+# Rate Limiting
+slowapi==0.1.9
+
+# Configuration and Environment
+pydantic==2.10.3
+pydantic-settings==2.6.1
+python-dotenv==1.0.1
+
+# Device detection and system monitoring
+psutil==6.1.1
+
+# Production server
+gunicorn==23.0.0
+
+# Testing (for test_api.py)
+requests>=2.31.0

@@ -1,0 +1,62 @@
+# =============================================================================
+# ONNX Inference API - Persistent Volume Claims
+# =============================================================================
+
+# Model Storage PVC
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-storage-pvc
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: onnx-inference-api
+    app.kubernetes.io/component: storage
+    app.kubernetes.io/part-of: onnx-inference
+spec:
+  accessModes:
+  - ReadOnlyMany
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: fast-ssd
+  # volumeMode: Filesystem
+
+---
+# Logs PVC
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: logs-pvc
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: onnx-inference-api
+    app.kubernetes.io/component: storage
+    app.kubernetes.io/part-of: onnx-inference
+spec:
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: standard
+  # volumeMode: Filesystem
+
+---
+# Redis Data PVC
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data-pvc
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/component: storage
+    app.kubernetes.io/part-of: onnx-inference
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: fast-ssd
+  # volumeMode: Filesystem

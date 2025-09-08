@@ -1,0 +1,15 @@
+# =============================================================================
+# ONNX Inference API - Kubernetes Namespace
+# =============================================================================
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: onnx-inference
+  labels:
+    name: onnx-inference
+    environment: production
+    app.kubernetes.io/name: onnx-inference
+    app.kubernetes.io/part-of: onnx-inference-api
+  annotations:
+    description: "Namespace for ONNX Inference API services"

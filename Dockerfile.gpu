@@ -1,0 +1,150 @@
+# =============================================================================
+# ONNX Inference API - GPU-Enabled Docker Configuration
+# NVIDIA CUDA support with ONNX Runtime GPU
+# =============================================================================
+
+# =============================================================================
+# Stage 1: Builder - Build dependencies with CUDA support
+# =============================================================================
+FROM nvidia/cuda:12.2-devel-ubuntu22.04 as builder
+
+# Set environment variables for build stage
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DEBIAN_FRONTEND=noninteractive \
+    CUDA_VERSION=12.2 \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+# Install system dependencies including Python
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.11 \
+    python3.11-dev \
+    python3.11-venv \
+    python3-pip \
+    build-essential \
+    gcc \
+    g++ \
+    git \
+    curl \
+    ca-certificates \
+    libnvinfer8 \
+    libnvinfer-plugin8 \
+    && ln -sf python3.11 /usr/bin/python \
+    && ln -sf python3.11 /usr/bin/python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create virtual environment
+RUN python -m venv /opt/venv
+
+# Activate virtual environment
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Upgrade pip and install build dependencies
+RUN pip install --upgrade pip setuptools wheel
+
+# Copy requirements files
+COPY requirements.txt requirements-gpu.txt ./
+
+# Install Python dependencies in virtual environment (GPU version)
+RUN pip install --no-deps -r requirements-gpu.txt
+
+# =============================================================================
+# Stage 2: Runtime - Minimal production image with CUDA runtime
+# =============================================================================
+FROM nvidia/cuda:12.2-runtime-ubuntu22.04 as runtime
+
+# Set environment variables for production
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    PYTHONPATH="/app/src" \
+    # CUDA environment
+    CUDA_VERSION=12.2 \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility \
+    NVIDIA_REQUIRE_CUDA="cuda>=12.2" \
+    # Application settings
+    API_HOST=0.0.0.0 \
+    API_PORT=8000 \
+    API_WORKERS=0 \
+    # Model configuration (prefer CUDA)
+    MODEL_PATH=/app/models/model.onnx \
+    MODEL_DEVICE=cuda \
+    MODEL_PROVIDERS="CUDAExecutionProvider,CPUExecutionProvider" \
+    # Production settings
+    LOG_LEVEL=INFO \
+    LOG_FORMAT=json
+
+# Install runtime dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3.11 \
+    python3.11-venv \
+    ca-certificates \
+    libnvinfer8 \
+    libnvinfer-plugin8 \
+    && ln -sf python3.11 /usr/bin/python \
+    && ln -sf python3.11 /usr/bin/python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create non-root user for security
+RUN groupadd -r onnx && useradd -r -g onnx -s /bin/bash -d /app onnx
+
+# Create application directories
+RUN mkdir -p /app/src /app/models /app/logs /app/tmp && \
+    chown -R onnx:onnx /app
+
+# Copy virtual environment from builder stage
+COPY --from=builder --chown=onnx:onnx /opt/venv /opt/venv
+
+# Set working directory
+WORKDIR /app
+
+# Copy application code
+COPY --chown=onnx:onnx src/ ./src/
+COPY --chown=onnx:onnx run.py test_api.py ./
+COPY --chown=onnx:onnx .env.example ./.env.example
+
+# Copy entrypoint script
+COPY --chown=onnx:onnx docker/entrypoint.sh ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh
+
+# Switch to non-root user
+USER onnx
+
+# Expose port
+EXPOSE 8000
+
+# Health check (includes GPU availability check)
+HEALTHCHECK --interval=30s --timeout=30s --start-period=120s --retries=3 \
+    CMD python -c "\
+import urllib.request; \
+urllib.request.urlopen('http://localhost:8000/health'); \
+try: \
+    import onnxruntime as ort; \
+    providers = ort.get_available_providers(); \
+    assert 'CUDAExecutionProvider' in providers, 'CUDA provider not available' \
+except Exception as e: \
+    print(f'GPU check failed: {e}'); \
+    exit(1) \
+" || exit 1
+
+# Set entrypoint
+ENTRYPOINT ["./entrypoint.sh"]
+
+# Default command
+CMD ["python", "run.py", "--production"]
+
+# =============================================================================
+# Build labels for metadata
+# =============================================================================
+LABEL maintainer="ONNX Inference API Team" \
+      version="1.0.0-gpu" \
+      description="GPU-enabled ONNX Inference API with CUDA support" \
+      org.opencontainers.image.title="ONNX Inference API (GPU)" \
+      org.opencontainers.image.description="OpenAI-compatible ONNX inference API with NVIDIA CUDA support" \
+      org.opencontainers.image.version="1.0.0-gpu" \
+      org.opencontainers.image.vendor="ONNX Inference Team" \
+      cuda.version="12.2"

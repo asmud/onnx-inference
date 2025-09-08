@@ -1,0 +1,113 @@
+# =============================================================================
+# ONNX Inference API - RBAC Configuration
+# =============================================================================
+
+# Service Account
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: onnx-inference-sa
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: onnx-inference
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/part-of: onnx-inference
+  annotations:
+    # AWS IAM Role for Service Accounts (IRSA)
+    eks.amazonaws.com/role-arn: arn:aws:iam::ACCOUNT_ID:role/onnx-inference-role
+    # GCP Workload Identity
+    iam.gke.io/gcp-service-account: onnx-inference@PROJECT_ID.iam.gserviceaccount.com
+automountServiceAccountToken: false
+
+---
+# Cluster Role (minimal permissions)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: onnx-inference-cluster-role
+  labels:
+    app.kubernetes.io/name: onnx-inference
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/part-of: onnx-inference
+rules:
+# Minimal permissions for service discovery
+- apiGroups: [""]
+  resources: ["services", "endpoints"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list"]
+  resourceNames: [] # Restrict to specific pods if needed
+
+---
+# Role (namespace-specific permissions)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: onnx-inference
+  name: onnx-inference-role
+  labels:
+    app.kubernetes.io/name: onnx-inference
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/part-of: onnx-inference
+rules:
+# ConfigMap access
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get", "list", "watch"]
+  resourceNames: ["onnx-inference-config", "redis-config"]
+
+# Secret access (read-only)
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get", "list", "watch"]
+  resourceNames: ["redis-secret"]
+
+# Pod access for health checks
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list"]
+
+# Events (for monitoring)
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["create"]
+
+---
+# Cluster Role Binding
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: onnx-inference-cluster-binding
+  labels:
+    app.kubernetes.io/name: onnx-inference
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/part-of: onnx-inference
+subjects:
+- kind: ServiceAccount
+  name: onnx-inference-sa
+  namespace: onnx-inference
+roleRef:
+  kind: ClusterRole
+  name: onnx-inference-cluster-role
+  apiGroup: rbac.authorization.k8s.io
+
+---
+# Role Binding
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: onnx-inference-binding
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: onnx-inference
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/part-of: onnx-inference
+subjects:
+- kind: ServiceAccount
+  name: onnx-inference-sa
+  namespace: onnx-inference
+roleRef:
+  kind: Role
+  name: onnx-inference-role
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,114 @@
+# =============================================================================
+# ONNX Inference API - Horizontal Pod Autoscaler
+# =============================================================================
+
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: onnx-inference-api-hpa
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: onnx-inference-api
+    app.kubernetes.io/component: autoscaler
+    app.kubernetes.io/part-of: onnx-inference
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: onnx-inference-api
+  
+  minReplicas: 2
+  maxReplicas: 10
+  
+  metrics:
+  # CPU-based scaling
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  
+  # Memory-based scaling
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  
+  # Custom metrics (if metrics server supports it)
+  # - type: Pods
+  #   pods:
+  #     metric:
+  #       name: http_requests_per_second
+  #     target:
+  #       type: AverageValue
+  #       averageValue: "100"
+  
+  # External metrics (if using Prometheus adapter)
+  # - type: External
+  #   external:
+  #     metric:
+  #       name: requests_per_second
+  #       selector:
+  #         matchLabels:
+  #           app: onnx-inference-api
+  #     target:
+  #       type: AverageValue
+  #       averageValue: "50"
+  
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300  # 5 minutes
+      policies:
+      - type: Percent
+        value: 10  # Scale down by 10% of current replicas
+        periodSeconds: 60
+      - type: Pods
+        value: 2   # Or scale down by 2 pods
+        periodSeconds: 60
+      selectPolicy: Min  # Use the policy that removes fewer pods
+    
+    scaleUp:
+      stabilizationWindowSeconds: 60  # 1 minute
+      policies:
+      - type: Percent
+        value: 50  # Scale up by 50% of current replicas
+        periodSeconds: 60
+      - type: Pods
+        value: 4   # Or scale up by 4 pods
+        periodSeconds: 60
+      selectPolicy: Max  # Use the policy that adds more pods
+
+---
+# Vertical Pod Autoscaler (VPA) - Optional
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: onnx-inference-api-vpa
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: onnx-inference-api
+    app.kubernetes.io/component: vpa
+    app.kubernetes.io/part-of: onnx-inference
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: onnx-inference-api
+  
+  updatePolicy:
+    updateMode: "Auto"  # Options: "Off", "Initial", "Recreation", "Auto"
+  
+  resourcePolicy:
+    containerPolicies:
+    - containerName: onnx-inference-api
+      minAllowed:
+        cpu: 100m
+        memory: 512Mi
+      maxAllowed:
+        cpu: 2000m
+        memory: 4Gi
+      controlledResources: ["cpu", "memory"]
+      controlledValues: RequestsAndLimits

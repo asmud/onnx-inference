@@ -1,0 +1,201 @@
+# =============================================================================
+# ONNX Inference API - Docker Compose Configuration
+# Development and Testing Environment
+# =============================================================================
+
+version: '3.8'
+
+services:
+  # =============================================================================
+  # ONNX Inference API Service
+  # =============================================================================
+  onnx-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: onnx-inference:latest
+    container_name: onnx-inference-api
+    restart: unless-stopped
+    
+    ports:
+      - "8000:8000"
+    
+    environment:
+      # API Configuration
+      - API_HOST=0.0.0.0
+      - API_PORT=8000
+      - API_WORKERS=1
+      - API_RELOAD=false
+      
+      # Model Configuration
+      - MODEL_PATH=/app/models/model.onnx
+      - MODEL_DEVICE=auto
+      - MODEL_PROVIDERS=CPUExecutionProvider
+      
+      # Redis Configuration
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_DB=0
+      - REDIS_TIMEOUT=5.0
+      - REDIS_CACHE_TTL=3600
+      - REDIS_MAX_CONNECTIONS=10
+      
+      # Rate Limiting
+      - RATE_LIMIT_ENABLED=true
+      - RATE_LIMIT_REQUESTS_PER_MINUTE=60
+      - RATE_LIMIT_REQUESTS_PER_HOUR=1000
+      - RATE_LIMIT_REQUESTS_PER_DAY=10000
+      - RATE_LIMIT_BURST_SIZE=10
+      
+      # Logging
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+      - LOG_FILE=
+      
+      # Security
+      - CORS_ENABLED=true
+      - CORS_ORIGINS=*
+      - TRUSTED_IPS=127.0.0.1,::1
+      
+      # Performance
+      - ASYNC_POOL_SIZE=100
+      - MAX_CONCURRENT_REQUESTS=50
+      - REQUEST_TIMEOUT=60
+      - KEEPALIVE_TIMEOUT=5
+      
+      # Health Checks
+      - HEALTH_CHECK_ENABLED=true
+      - HEALTH_CHECK_ENDPOINT=/health
+      - READY_CHECK_ENDPOINT=/ready
+    
+    volumes:
+      # Model files (mount your ONNX models here)
+      - ./models:/app/models:ro
+      
+      # Logs (persistent logging)
+      - onnx-logs:/app/logs
+      
+      # Temp files
+      - onnx-tmp:/app/tmp
+    
+    depends_on:
+      redis:
+        condition: service_healthy
+    
+    networks:
+      - onnx-network
+    
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    
+    # Resource limits for development
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '2.0'
+        reservations:
+          memory: 1G
+          cpus: '1.0'
+    
+    # Security context
+    user: "1000:1000"  # Adjust based on your needs
+    
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "3"
+
+  # =============================================================================
+  # Redis Service for Caching and Rate Limiting
+  # =============================================================================
+  redis:
+    image: redis:7.2-alpine
+    container_name: onnx-redis
+    restart: unless-stopped
+    
+    ports:
+      - "6379:6379"
+    
+    command: [
+      "redis-server",
+      "--appendonly", "yes",
+      "--appendfsync", "everysec",
+      "--maxmemory", "512mb",
+      "--maxmemory-policy", "allkeys-lru"
+    ]
+    
+    volumes:
+      - redis-data:/data
+    
+    networks:
+      - onnx-network
+    
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
+    
+    # Security context
+    user: "999:999"  # Redis user
+    
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+# =============================================================================
+# Networks
+# =============================================================================
+networks:
+  onnx-network:
+    name: onnx-inference-network
+    driver: bridge
+    driver_opts:
+      com.docker.network.enable_ipv6: "false"
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+
+# =============================================================================
+# Volumes
+# =============================================================================
+volumes:
+  # Persistent Redis data
+  redis-data:
+    name: onnx-redis-data
+    driver: local
+  
+  # Application logs
+  onnx-logs:
+    name: onnx-inference-logs
+    driver: local
+  
+  # Temporary files
+  onnx-tmp:
+    name: onnx-inference-tmp
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs

@@ -1,0 +1,168 @@
+# =============================================================================
+# ONNX Inference API - ConfigMap
+# =============================================================================
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: onnx-inference-config
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: onnx-inference
+    app.kubernetes.io/component: config
+data:
+  # API Configuration
+  API_HOST: "0.0.0.0"
+  API_PORT: "8000"
+  API_WORKERS: "4"
+  API_RELOAD: "false"
+  
+  # Model Configuration
+  MODEL_PATH: "/app/models/model.onnx"
+  MODEL_DEVICE: "auto"
+  MODEL_PROVIDERS: "CPUExecutionProvider"
+  MODEL_CACHE_SIZE: "256"
+  MODEL_MAX_BATCH_SIZE: "32"
+  MODEL_TIMEOUT: "30"
+  
+  # Redis Configuration
+  REDIS_HOST: "redis-service"
+  REDIS_PORT: "6379"
+  REDIS_DB: "0"
+  REDIS_SSL: "false"
+  REDIS_TIMEOUT: "5.0"
+  REDIS_CACHE_TTL: "3600"
+  REDIS_MAX_CONNECTIONS: "20"
+  
+  # Rate Limiting
+  RATE_LIMIT_ENABLED: "true"
+  RATE_LIMIT_REQUESTS_PER_MINUTE: "120"
+  RATE_LIMIT_REQUESTS_PER_HOUR: "5000"
+  RATE_LIMIT_REQUESTS_PER_DAY: "50000"
+  RATE_LIMIT_BURST_SIZE: "20"
+  
+  # Logging
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+  LOG_FILE: "/app/logs/onnx-inference.log"
+  
+  # Security
+  CORS_ENABLED: "false"
+  CORS_ORIGINS: ""
+  TRUSTED_IPS: "127.0.0.1,::1"
+  
+  # Performance
+  ASYNC_POOL_SIZE: "200"
+  MAX_CONCURRENT_REQUESTS: "100"
+  REQUEST_TIMEOUT: "30"
+  KEEPALIVE_TIMEOUT: "75"
+  
+  # Health Checks
+  HEALTH_CHECK_ENABLED: "true"
+  HEALTH_CHECK_ENDPOINT: "/health"
+  READY_CHECK_ENDPOINT: "/ready"
+  
+  # Development flags
+  PROFILE_ENABLED: "false"
+
+---
+# Redis Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-config
+  namespace: onnx-inference
+  labels:
+    app.kubernetes.io/name: redis
+    app.kubernetes.io/component: config
+data:
+  redis.conf: |
+    # Redis Configuration for ONNX Inference API
+    
+    # Network
+    bind 0.0.0.0
+    port 6379
+    tcp-backlog 511
+    tcp-keepalive 300
+    timeout 0
+    
+    # General
+    daemonize no
+    supervised no
+    pidfile /var/run/redis_6379.pid
+    loglevel notice
+    logfile ""
+    syslog-enabled no
+    databases 16
+    
+    # Snapshotting
+    save 900 1
+    save 300 10
+    save 60 10000
+    stop-writes-on-bgsave-error yes
+    rdbcompression yes
+    rdbchecksum yes
+    dbfilename dump.rdb
+    dir /data
+    
+    # Replication
+    # (configured via environment variables)
+    
+    # Security
+    # requirepass (set via secret)
+    
+    # Memory Management
+    maxmemory 1gb
+    maxmemory-policy allkeys-lru
+    maxmemory-samples 5
+    
+    # Lazy Freeing
+    lazyfree-lazy-eviction yes
+    lazyfree-lazy-expire yes
+    lazyfree-lazy-server-del yes
+    replica-lazy-flush yes
+    
+    # Append Only Mode
+    appendonly yes
+    appendfilename "appendonly.aof"
+    appendfsync everysec
+    no-appendfsync-on-rewrite no
+    auto-aof-rewrite-percentage 100
+    auto-aof-rewrite-min-size 64mb
+    aof-load-truncated yes
+    aof-use-rdb-preamble yes
+    
+    # Lua Scripting
+    lua-time-limit 5000
+    
+    # Slow Log
+    slowlog-log-slower-than 10000
+    slowlog-max-len 128
+    
+    # Latency Monitoring
+    latency-monitor-threshold 0
+    
+    # Event Notification
+    notify-keyspace-events ""
+    
+    # Advanced Config
+    hash-max-ziplist-entries 512
+    hash-max-ziplist-value 64
+    list-max-ziplist-size -2
+    list-compress-depth 0
+    set-max-intset-entries 512
+    zset-max-ziplist-entries 128
+    zset-max-ziplist-value 64
+    hll-sparse-max-bytes 3000
+    stream-node-max-bytes 4096
+    stream-node-max-entries 100
+    activerehashing yes
+    client-output-buffer-limit normal 0 0 0
+    client-output-buffer-limit replica 256mb 64mb 60
+    client-output-buffer-limit pubsub 32mb 8mb 60
+    client-query-buffer-limit 1gb
+    proto-max-bulk-len 512mb
+    hz 10
+    dynamic-hz yes
+    aof-rewrite-incremental-fsync yes
+    rdb-save-incremental-fsync yes
